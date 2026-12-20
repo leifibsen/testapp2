@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NFC-værktøj</string>
+    <string name="instructions">Hold en NFC-brik mod telefonen. Vælg derefter læs eller slet.</string>
+    <string name="read_tag">Læs NFC-brik</string>
+    <string name="erase_tag">Slet NFC-brik</string>
+    <string name="status_idle">Klar til scanning</string>
+    <string name="tag_ready">Brikken er registreret. Vælg en handling.</string>
+    <string name="tag_read">Brikken er læst.</string>
+    <string name="reading">Læser NFC-brikken …</string>
+    <string name="erasing">Sletter NFC-brikken …</string>
+    <string name="tag_empty">Brikken indeholder ingen NDEF-data.</string>
+    <string name="tag_not_ndef">Brikken understøtter ikke NDEF.</string>
+    <string name="tag_not_writable">Brikken er skrivebeskyttet og kan ikke slettes.</string>
+    <string name="tag_erased">NFC-brikken er slettet.</string>
+    <string name="no_tag">Hold en NFC-brik mod telefonen, og prøv igen.</string>
+    <string name="read_failed">Kunne ikke læse brikken. Prøv igen.</string>
+    <string name="erase_failed">Kunne ikke slette brikken. Den kan være låst eller understøtte ikke sletning.</string>
+    <string name="nfc_unavailable">NFC findes ikke på denne telefon.</string>
+    <string name="record_count">NDEF-data (%1$d poster):</string>
+    <string name="record_number">Post %1$d</string>
+    <string name="record_empty">(tom post)</string>
+    <string name="record_data">Data: %1$s</string>
+</resources>
