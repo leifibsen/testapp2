@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NFC-værktøj</string>
-    <string name="instructions">Hold en NFC-brik mod telefonen. Vælg derefter læs eller slet.</string>
+    <string name="instructions">Hold brikken mod telefonen for at vise indholdet. Slet kun via knappen.</string>
     <string name="read_tag">Læs NFC-brik</string>
     <string name="erase_tag">Slet NFC-brik</string>
     <string name="status_idle">Klar til scanning</string>
-    <string name="tag_ready">Brikken er registreret. Vælg en handling.</string>
+    <string name="tag_ready">Brikken er scannet. Indholdet indlæses.</string>
     <string name="tag_read">Brikken er læst.</string>
     <string name="reading">Læser NFC-brikken …</string>
     <string name="erasing">Sletter NFC-brikken …</string>

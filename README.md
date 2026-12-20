@@ -5,8 +5,8 @@ Enkel native Android-app med dansk menu til at læse og slette data på NFC-mær
 ## Brug
 
 1. Installer APK-filen på en Android-telefon med NFC.
-2. Åbn appen og hold en NFC-brik mod telefonen.
-3. Vælg **Læs NFC-brik** for at vise indholdet eller **Slet NFC-brik** for at fjerne NDEF-data.
+2. Åbn appen og hold en NFC-brik mod telefonen. Indholdet vises i appen, og URL’er åbnes ikke automatisk.
+3. Vælg **Læs NFC-brik** for at læse igen eller **Slet NFC-brik** for at fjerne NDEF-data via knappen.
 
 Sletning virker kun på skrivbare NDEF-mærker. Appen kan ikke omgå skrivebeskyttelse eller formatere alle typer NFC-brikker.
 

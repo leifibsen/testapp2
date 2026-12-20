@@ -3,7 +3,6 @@ package dk.leifibsen.nfcapp;
 import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.nfc.FormatException;
 import android.nfc.NdefMessage;
 import android.nfc.NdefRecord;
@@ -27,8 +26,8 @@ public final class MainActivity extends Activity {
     private final ExecutorService nfcExecutor = Executors.newSingleThreadExecutor();
     private NfcAdapter nfcAdapter;
     private PendingIntent nfcPendingIntent;
-    private IntentFilter[] nfcFilters;
     private Tag currentTag;
+    private boolean operationInProgress;
     private TextView statusText;
     private TextView dataText;
     private Button readButton;
@@ -61,10 +60,6 @@ public final class MainActivity extends Activity {
             pendingIntentFlags |= PendingIntent.FLAG_MUTABLE;
         }
         nfcPendingIntent = PendingIntent.getActivity(this, 0, intent, pendingIntentFlags);
-        nfcFilters = new IntentFilter[]{
-                new IntentFilter(NfcAdapter.ACTION_NDEF_DISCOVERED),
-                new IntentFilter(NfcAdapter.ACTION_TECH_DISCOVERED)
-        };
         handleIntent(getIntent());
     }
 
@@ -72,7 +67,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (nfcAdapter != null) {
-            nfcAdapter.enableForegroundDispatch(this, nfcPendingIntent, nfcFilters, null);
+            nfcAdapter.enableForegroundDispatch(this, nfcPendingIntent, null, null);
         }
     }
 
@@ -106,10 +101,14 @@ public final class MainActivity extends Activity {
             currentTag = discoveredTag;
             dataText.setText("");
             statusText.setText(R.string.tag_ready);
+            readTag();
         }
     }
 
     private void readTag() {
+        if (operationInProgress) {
+            return;
+        }
         Tag tag = getCurrentTag();
         if (tag == null) {
             return;
@@ -142,6 +141,9 @@ public final class MainActivity extends Activity {
     }
 
     private void eraseTag() {
+        if (operationInProgress) {
+            return;
+        }
         Tag tag = getCurrentTag();
         if (tag == null) {
             return;
@@ -197,6 +199,7 @@ public final class MainActivity extends Activity {
     }
 
     private void setOperationInProgress(boolean inProgress) {
+        operationInProgress = inProgress;
         boolean enabled = nfcAdapter != null && !inProgress;
         readButton.setEnabled(enabled);
         eraseButton.setEnabled(enabled);
