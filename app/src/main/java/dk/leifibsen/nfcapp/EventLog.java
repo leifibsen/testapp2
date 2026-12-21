@@ -20,11 +20,15 @@ final class EventLog {
         private final long timestamp;
         private final Action action;
         private final boolean success;
+        private final String tagId;
+        private final String url;
 
-        Entry(long timestamp, Action action, boolean success) {
+        Entry(long timestamp, Action action, boolean success, String tagId, String url) {
             this.timestamp = timestamp;
             this.action = action;
             this.success = success;
+            this.tagId = tagId;
+            this.url = url;
         }
 
         long getTimestamp() {
@@ -37,6 +41,14 @@ final class EventLog {
 
         boolean isSuccess() {
             return success;
+        }
+
+        String getTagId() {
+            return tagId;
+        }
+
+        String getUrl() {
+            return url;
         }
     }
 
@@ -59,12 +71,14 @@ final class EventLog {
         trim();
     }
 
-    void add(Action action, boolean success) {
+    void add(Action action, boolean success, String tagId, String url) {
         try {
             JSONObject event = new JSONObject();
             event.put("time", System.currentTimeMillis());
             event.put("action", action.name());
             event.put("success", success);
+            event.put("tagId", tagId == null ? "" : tagId);
+            event.put("url", url == null ? "" : url);
             events.put(0, event);
             trim();
             save();
@@ -86,7 +100,12 @@ final class EventLog {
             } catch (IllegalArgumentException exception) {
                 continue;
             }
-            result.add(new Entry(object.optLong("time"), action, object.optBoolean("success")));
+            result.add(new Entry(
+                    object.optLong("time"),
+                    action,
+                    object.optBoolean("success"),
+                    object.optString("tagId"),
+                    object.optString("url")));
         }
         return result;
     }

@@ -1,44 +1,64 @@
 package dk.leifibsen.nfcapp;
 
-import android.media.AudioManager;
-import android.media.ToneGenerator;
-import android.os.Handler;
-import android.os.Looper;
+import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.net.Uri;
+
+import java.io.IOException;
 
 final class SoundPlayer {
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private ToneGenerator toneGenerator;
+    private final Context context;
+    private MediaPlayer mediaPlayer;
+
+    SoundPlayer(Context context) {
+        this.context = context.getApplicationContext();
+    }
 
     void playOk() {
-        play(ToneGenerator.TONE_PROP_ACK, 150);
+        play(R.raw.ok);
     }
 
     void playError() {
-        play(ToneGenerator.TONE_PROP_NACK, 300);
+        play(R.raw.error);
     }
 
     void release() {
-        handler.removeCallbacksAndMessages(null);
-        if (toneGenerator != null) {
-            toneGenerator.release();
-            toneGenerator = null;
+        release(mediaPlayer);
+    }
+
+    private void play(int soundId) {
+        release();
+        try {
+            MediaPlayer player = new MediaPlayer();
+            mediaPlayer = player;
+            player.setDataSource(context, Uri.parse(
+                    "android.resource://" + context.getPackageName() + "/" + soundId));
+            player.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build());
+            player.setVolume(1.0f, 1.0f);
+            player.prepare();
+            player.setOnCompletionListener(this::release);
+            player.setOnErrorListener((failed, what, extra) -> {
+                release(failed);
+                return true;
+            });
+            player.start();
+        } catch (IOException | RuntimeException exception) {
+            release();
         }
     }
 
-    private void play(int tone, int duration) {
-        release();
-        try {
-            ToneGenerator generator = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100);
-            toneGenerator = generator;
-            generator.startTone(tone, duration);
-            handler.postDelayed(() -> {
-                if (toneGenerator == generator) {
-                    generator.release();
-                    toneGenerator = null;
-                }
-            }, duration + 150L);
-        } catch (RuntimeException exception) {
-            release();
+    private void release(MediaPlayer player) {
+        if (player == null || mediaPlayer != player) {
+            return;
         }
+        try {
+            player.release();
+        } catch (RuntimeException ignored) {
+        }
+        mediaPlayer = null;
     }
 }

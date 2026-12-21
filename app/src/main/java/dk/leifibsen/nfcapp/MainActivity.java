@@ -3,6 +3,7 @@ package dk.leifibsen.nfcapp;
 import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.net.Uri;
 import android.nfc.FormatException;
 import android.nfc.NdefMessage;
 import android.nfc.NdefRecord;
@@ -11,7 +12,9 @@ import android.nfc.Tag;
 import android.nfc.tech.Ndef;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.IOException;
@@ -32,10 +35,11 @@ public final class MainActivity extends Activity {
     private NfcAdapter nfcAdapter;
     private PendingIntent nfcPendingIntent;
     private Tag currentTag;
+    private String currentTagUrl = "";
     private boolean operationInProgress;
     private TextView statusText;
     private TextView dataText;
-    private TextView logText;
+    private LinearLayout logContainer;
     private Button readButton;
     private Button eraseButton;
 
@@ -46,11 +50,11 @@ public final class MainActivity extends Activity {
 
         statusText = findViewById(R.id.status_text);
         dataText = findViewById(R.id.data_text);
-        logText = findViewById(R.id.log_text);
+        logContainer = findViewById(R.id.log_container);
         readButton = findViewById(R.id.read_button);
         eraseButton = findViewById(R.id.erase_button);
         eventLog = new EventLog(this);
-        soundPlayer = new SoundPlayer();
+        soundPlayer = new SoundPlayer(this);
         renderLog();
 
         readButton.setOnClickListener(view -> readTag());
@@ -110,6 +114,7 @@ public final class MainActivity extends Activity {
         Tag discoveredTag = tagFromIntent(intent);
         if (discoveredTag != null) {
             currentTag = discoveredTag;
+            currentTagUrl = urlFromIntent(intent);
             dataText.setText("");
             statusText.setText(R.string.tag_ready);
             readTag();
@@ -122,12 +127,14 @@ public final class MainActivity extends Activity {
         }
         Tag tag = getCurrentTag();
         if (tag == null) {
-            showError(R.string.no_tag, EventLog.Action.READ);
+            showError(R.string.no_tag, EventLog.Action.READ, "", "");
             return;
         }
+        String tagId = hexTagId(tag);
+        String tagUrl = currentTagUrl;
         Ndef ndef = Ndef.get(tag);
         if (ndef == null) {
-            showError(R.string.tag_not_ndef, EventLog.Action.READ);
+            showError(R.string.tag_not_ndef, EventLog.Action.READ, tagId, tagUrl);
             return;
         }
         setOperationInProgress(true);
@@ -139,9 +146,9 @@ public final class MainActivity extends Activity {
                 String result = isEmptyMessage(message)
                         ? getString(R.string.tag_empty)
                         : formatMessage(message);
-                showReadSuccess(result);
+                showReadSuccess(result, tagId, urlFromMessage(message));
             } catch (IOException | FormatException | SecurityException exception) {
-                showError(R.string.read_failed, EventLog.Action.READ);
+                showError(R.string.read_failed, EventLog.Action.READ, tagId, tagUrl);
             } finally {
                 closeQuietly(ndef);
                 runOnUiThread(() -> setOperationInProgress(false));
@@ -155,16 +162,18 @@ public final class MainActivity extends Activity {
         }
         Tag tag = getCurrentTag();
         if (tag == null) {
-            showError(R.string.no_tag, EventLog.Action.ERASE);
+            showError(R.string.no_tag, EventLog.Action.ERASE, "", "");
             return;
         }
+        String tagId = hexTagId(tag);
+        String tagUrl = currentTagUrl;
         Ndef ndef = Ndef.get(tag);
         if (ndef == null) {
-            showError(R.string.tag_not_ndef, EventLog.Action.ERASE);
+            showError(R.string.tag_not_ndef, EventLog.Action.ERASE, tagId, tagUrl);
             return;
         }
         if (!ndef.isWritable()) {
-            showError(R.string.tag_not_writable, EventLog.Action.ERASE);
+            showError(R.string.tag_not_writable, EventLog.Action.ERASE, tagId, tagUrl);
             return;
         }
         setOperationInProgress(true);
@@ -174,9 +183,9 @@ public final class MainActivity extends Activity {
                 ndef.connect();
                 NdefRecord emptyRecord = new NdefRecord(NdefRecord.TNF_EMPTY, null, null, null);
                 ndef.writeNdefMessage(new NdefMessage(emptyRecord));
-                showEraseSuccess();
+                showEraseSuccess(tagId);
             } catch (IOException | FormatException | IllegalArgumentException | SecurityException exception) {
-                showError(R.string.erase_failed, EventLog.Action.ERASE);
+                showError(R.string.erase_failed, EventLog.Action.ERASE, tagId, tagUrl);
             } finally {
                 closeQuietly(ndef);
                 runOnUiThread(() -> setOperationInProgress(false));
@@ -187,6 +196,7 @@ public final class MainActivity extends Activity {
     private Tag getCurrentTag() {
         if (currentTag == null && nfcAdapter != null) {
             currentTag = tagFromIntent(getIntent());
+            currentTagUrl = urlFromIntent(getIntent());
         }
         if (currentTag == null) {
             statusText.setText(R.string.no_tag);
@@ -205,6 +215,31 @@ public final class MainActivity extends Activity {
         return intent.getParcelableExtra(NfcAdapter.EXTRA_TAG);
     }
 
+    @SuppressWarnings("deprecation")
+    private String urlFromIntent(Intent intent) {
+        if (intent == null) {
+            return "";
+        }
+        Parcelable[] messages;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            messages = intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES, NdefMessage.class);
+        } else {
+            messages = intent.getParcelableArrayExtra(NfcAdapter.EXTRA_NDEF_MESSAGES);
+        }
+        if (messages == null) {
+            return "";
+        }
+        for (Parcelable parcelable : messages) {
+            if (parcelable instanceof NdefMessage) {
+                String url = urlFromMessage((NdefMessage) parcelable);
+                if (!url.isEmpty()) {
+                    return url;
+                }
+            }
+        }
+        return "";
+    }
+
     private void setOperationInProgress(boolean inProgress) {
         operationInProgress = inProgress;
         boolean enabled = nfcAdapter != null && !inProgress;
@@ -212,63 +247,95 @@ public final class MainActivity extends Activity {
         eraseButton.setEnabled(enabled);
     }
 
-    private void showReadSuccess(String result) {
+    private void showReadSuccess(String result, String tagId, String url) {
         runOnUiThread(() -> {
+            currentTagUrl = url;
             dataText.setText(result);
             statusText.setText(R.string.tag_read);
-            showOperationSuccess(EventLog.Action.READ);
+            showOperationSuccess(EventLog.Action.READ, tagId, url);
         });
     }
 
-    private void showEraseSuccess() {
+    private void showEraseSuccess(String tagId) {
         runOnUiThread(() -> {
+            currentTagUrl = "";
             dataText.setText(R.string.tag_empty);
             statusText.setText(R.string.tag_erased);
-            showOperationSuccess(EventLog.Action.ERASE);
+            showOperationSuccess(EventLog.Action.ERASE, tagId, "");
         });
     }
 
-    private void showError(int messageId, EventLog.Action action) {
+    private void showError(int messageId, EventLog.Action action, String tagId, String url) {
         runOnUiThread(() -> {
             statusText.setText(messageId);
-            eventLog.add(action, false);
+            eventLog.add(action, false, tagId, url);
             renderLog();
             soundPlayer.playError();
         });
     }
 
-    private void showOperationSuccess(EventLog.Action action) {
-        eventLog.add(action, true);
+    private void showOperationSuccess(EventLog.Action action, String tagId, String url) {
+        eventLog.add(action, true, tagId, url);
         renderLog();
         soundPlayer.playOk();
     }
 
     private void renderLog() {
+        logContainer.removeAllViews();
         List<EventLog.Entry> entries = eventLog.getEntries();
         if (entries.isEmpty()) {
-            logText.setText(R.string.log_empty);
+            logContainer.addView(createLogView(getString(R.string.log_empty)));
             return;
         }
         DateFormat dateFormat = DateFormat.getDateTimeInstance(
                 DateFormat.MEDIUM, DateFormat.MEDIUM, Locale.forLanguageTag("da-DK"));
-        StringBuilder text = new StringBuilder();
         for (EventLog.Entry entry : entries) {
-            if (text.length() > 0) {
-                text.append('\n');
-            }
             String action = entry.getAction() == EventLog.Action.READ
                     ? getString(R.string.log_read)
                     : getString(R.string.log_erase);
             String status = entry.isSuccess()
                     ? getString(R.string.log_ok)
                     : getString(R.string.log_error);
-            text.append(dateFormat.format(new Date(entry.getTimestamp())))
-                    .append(" – ")
-                    .append(action)
-                    .append(" – ")
-                    .append(status);
+            String tagId = entry.getTagId() == null || entry.getTagId().isEmpty()
+                    ? getString(R.string.log_none)
+                    : entry.getTagId();
+            String url = entry.getUrl() == null || entry.getUrl().isEmpty()
+                    ? getString(R.string.log_none)
+                    : entry.getUrl();
+            String eventText = dateFormat.format(new Date(entry.getTimestamp()))
+                    + "\n" + action + " – " + status + "\n"
+                    + getString(R.string.log_nfc_id, tagId) + "\n"
+                    + getString(R.string.log_url, url);
+            logContainer.addView(createLogView(eventText));
         }
-        logText.setText(text.toString());
+    }
+
+    private TextView createLogView(String text) {
+        TextView view = new TextView(this);
+        view.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        view.setPadding(0, 0, 0, getResources().getDimensionPixelSize(R.dimen.element_spacing));
+        view.setTextColor(getColor(R.color.text_secondary));
+        view.setTextSize(16);
+        view.setText(text);
+        return view;
+    }
+
+    private String urlFromMessage(NdefMessage message) {
+        if (message == null) {
+            return "";
+        }
+        try {
+            for (NdefRecord record : message.getRecords()) {
+                Uri uri = record.toUri();
+                if (uri != null && !uri.toString().isEmpty()) {
+                    return uri.toString();
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return "";
     }
 
     private void closeQuietly(Ndef ndef) {
@@ -361,6 +428,11 @@ public final class MainActivity extends Activity {
             default:
                 return "";
         }
+    }
+
+    private String hexTagId(Tag tag) {
+        byte[] id = tag.getId();
+        return id == null ? "" : toHex(id);
     }
 
     private String toHex(byte[] bytes) {
