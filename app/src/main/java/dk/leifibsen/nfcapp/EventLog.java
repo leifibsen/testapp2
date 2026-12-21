@@ -126,6 +126,6 @@ final class EventLog {
     }
 
     private void save(JSONArray events) {
-        preferences.edit().putString(KEY_EVENTS, events.toString()).apply();
+        preferences.edit().putString(KEY_EVENTS, events.toString()).commit();
     }
 }

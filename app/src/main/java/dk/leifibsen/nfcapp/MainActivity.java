@@ -1,7 +1,6 @@
 package dk.leifibsen.nfcapp;
 
 import android.app.Activity;
-import android.app.PendingIntent;
 import android.content.Intent;
 import android.net.Uri;
 import android.nfc.FormatException;
@@ -29,11 +28,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
+    private static final int READER_FLAGS = NfcAdapter.FLAG_READER_NFC_A
+            | NfcAdapter.FLAG_READER_NFC_B
+            | NfcAdapter.FLAG_READER_NFC_F
+            | NfcAdapter.FLAG_READER_NFC_V;
+
     private final ExecutorService nfcExecutor = Executors.newSingleThreadExecutor();
     private EventLog eventLog;
     private SoundPlayer soundPlayer;
     private NfcAdapter nfcAdapter;
-    private PendingIntent nfcPendingIntent;
+    private boolean readerModeEnabled;
     private Tag currentTag;
     private String currentTagUrl = "";
     private int pendingOperations;
@@ -68,27 +72,23 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        Intent intent = new Intent(this, getClass()).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        int pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            pendingIntentFlags |= PendingIntent.FLAG_MUTABLE;
-        }
-        nfcPendingIntent = PendingIntent.getActivity(this, 0, intent, pendingIntentFlags);
         handleIntent(getIntent());
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (nfcAdapter != null) {
-            nfcAdapter.enableForegroundDispatch(this, nfcPendingIntent, null, null);
+        if (nfcAdapter != null && !readerModeEnabled) {
+            nfcAdapter.enableReaderMode(this, this::onTagDiscovered, READER_FLAGS, null);
+            readerModeEnabled = true;
         }
     }
 
     @Override
     protected void onPause() {
-        if (nfcAdapter != null) {
-            nfcAdapter.disableForegroundDispatch(this);
+        if (nfcAdapter != null && readerModeEnabled) {
+            nfcAdapter.disableReaderMode(this);
+            readerModeEnabled = false;
         }
         super.onPause();
     }
@@ -113,12 +113,20 @@ public final class MainActivity extends Activity {
         }
         Tag discoveredTag = tagFromIntent(intent);
         if (discoveredTag != null) {
-            currentTag = discoveredTag;
-            currentTagUrl = urlFromIntent(intent);
-            dataText.setText("");
-            statusText.setText(R.string.tag_ready);
-            readTag();
+            handleTag(discoveredTag, urlFromIntent(intent));
         }
+    }
+
+    private void onTagDiscovered(Tag tag) {
+        runOnUiThread(() -> handleTag(tag, ""));
+    }
+
+    private void handleTag(Tag tag, String url) {
+        currentTag = tag;
+        currentTagUrl = url;
+        dataText.setText("");
+        statusText.setText(R.string.tag_ready);
+        readTag();
     }
 
     private void readTag() {
@@ -287,7 +295,8 @@ public final class MainActivity extends Activity {
         }
         DateFormat dateFormat = DateFormat.getDateTimeInstance(
                 DateFormat.MEDIUM, DateFormat.MEDIUM, Locale.forLanguageTag("da-DK"));
-        for (EventLog.Entry entry : entries) {
+        for (int index = 0; index < entries.size(); index++) {
+            EventLog.Entry entry = entries.get(index);
             String action = entry.getAction() == EventLog.Action.READ
                     ? getString(R.string.log_read)
                     : getString(R.string.log_erase);
@@ -300,7 +309,8 @@ public final class MainActivity extends Activity {
             String url = entry.getUrl() == null || entry.getUrl().isEmpty()
                     ? getString(R.string.log_none)
                     : entry.getUrl();
-            String eventText = dateFormat.format(new Date(entry.getTimestamp()))
+            String eventText = getString(R.string.log_event_number, index + 1)
+                    + "\n" + dateFormat.format(new Date(entry.getTimestamp()))
                     + "\n" + action + " – " + status + "\n"
                     + getString(R.string.log_nfc_id, tagId) + "\n"
                     + getString(R.string.log_url, url);

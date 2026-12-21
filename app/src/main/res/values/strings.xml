@@ -30,4 +30,5 @@
     <string name="log_nfc_id">NFC hex ID: %1$s</string>
     <string name="log_url">URL: %1$s</string>
     <string name="log_none">ingen</string>
+    <string name="log_event_number">Hændelse %1$d</string>
 </resources>
