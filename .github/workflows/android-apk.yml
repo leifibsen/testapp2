@@ -23,8 +23,8 @@ jobs:
         with:
           cmdline-tools-version: 11076708
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
-      - name: Byg APK og kør lint
-        run: ./gradlew assembleDebug lintDebug
+      - name: Test, byg APK og kør lint
+        run: ./gradlew testDebugUnitTest assembleDebug lintDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

@@ -73,9 +73,13 @@ final class EventLog {
                 event.put("success", success);
                 event.put("tagId", tagId == null ? "" : tagId);
                 event.put("url", url == null ? "" : url);
-                events.put(0, event);
-                trim(events);
-                save(events);
+                JSONArray updatedEvents = new JSONArray();
+                updatedEvents.put(event);
+                for (int index = 0; index < events.length(); index++) {
+                    updatedEvents.put(events.opt(index));
+                }
+                trim(updatedEvents);
+                save(updatedEvents);
             } catch (JSONException ignored) {
             }
         }

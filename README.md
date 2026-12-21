@@ -17,7 +17,7 @@ Sletning virker kun på skrivbare NDEF-mærker. Appen kan ikke omgå skrivebesky
 Kræver JDK 17 og Android SDK 35.
 
 ```bash
-./gradlew assembleDebug lintDebug
+./gradlew testDebugUnitTest assembleDebug lintDebug
 ```
 
 Den installerbare debug-APK ligger i `app/build/outputs/apk/debug/app-debug.apk`. Byggeartefakter committes ikke.
