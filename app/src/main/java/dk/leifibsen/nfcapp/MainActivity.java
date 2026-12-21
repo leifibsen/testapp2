@@ -15,21 +15,27 @@ import android.widget.Button;
 import android.widget.TextView;
 
 import java.io.IOException;
+import java.text.DateFormat;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
     private final ExecutorService nfcExecutor = Executors.newSingleThreadExecutor();
+    private EventLog eventLog;
+    private SoundPlayer soundPlayer;
     private NfcAdapter nfcAdapter;
     private PendingIntent nfcPendingIntent;
     private Tag currentTag;
     private boolean operationInProgress;
     private TextView statusText;
     private TextView dataText;
+    private TextView logText;
     private Button readButton;
     private Button eraseButton;
 
@@ -40,8 +46,12 @@ public final class MainActivity extends Activity {
 
         statusText = findViewById(R.id.status_text);
         dataText = findViewById(R.id.data_text);
+        logText = findViewById(R.id.log_text);
         readButton = findViewById(R.id.read_button);
         eraseButton = findViewById(R.id.erase_button);
+        eventLog = new EventLog(this);
+        soundPlayer = new SoundPlayer();
+        renderLog();
 
         readButton.setOnClickListener(view -> readTag());
         eraseButton.setOnClickListener(view -> eraseTag());
@@ -81,6 +91,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        soundPlayer.release();
         nfcExecutor.shutdownNow();
         super.onDestroy();
     }
@@ -111,11 +122,12 @@ public final class MainActivity extends Activity {
         }
         Tag tag = getCurrentTag();
         if (tag == null) {
+            showError(R.string.no_tag, EventLog.Action.READ);
             return;
         }
         Ndef ndef = Ndef.get(tag);
         if (ndef == null) {
-            statusText.setText(R.string.tag_not_ndef);
+            showError(R.string.tag_not_ndef, EventLog.Action.READ);
             return;
         }
         setOperationInProgress(true);
@@ -127,12 +139,9 @@ public final class MainActivity extends Activity {
                 String result = isEmptyMessage(message)
                         ? getString(R.string.tag_empty)
                         : formatMessage(message);
-                runOnUiThread(() -> {
-                    dataText.setText(result);
-                    statusText.setText(R.string.tag_read);
-                });
+                showReadSuccess(result);
             } catch (IOException | FormatException | SecurityException exception) {
-                showStatusOnUi(R.string.read_failed);
+                showError(R.string.read_failed, EventLog.Action.READ);
             } finally {
                 closeQuietly(ndef);
                 runOnUiThread(() -> setOperationInProgress(false));
@@ -146,15 +155,16 @@ public final class MainActivity extends Activity {
         }
         Tag tag = getCurrentTag();
         if (tag == null) {
+            showError(R.string.no_tag, EventLog.Action.ERASE);
             return;
         }
         Ndef ndef = Ndef.get(tag);
         if (ndef == null) {
-            statusText.setText(R.string.tag_not_ndef);
+            showError(R.string.tag_not_ndef, EventLog.Action.ERASE);
             return;
         }
         if (!ndef.isWritable()) {
-            statusText.setText(R.string.tag_not_writable);
+            showError(R.string.tag_not_writable, EventLog.Action.ERASE);
             return;
         }
         setOperationInProgress(true);
@@ -164,12 +174,9 @@ public final class MainActivity extends Activity {
                 ndef.connect();
                 NdefRecord emptyRecord = new NdefRecord(NdefRecord.TNF_EMPTY, null, null, null);
                 ndef.writeNdefMessage(new NdefMessage(emptyRecord));
-                runOnUiThread(() -> {
-                    dataText.setText(R.string.tag_empty);
-                    statusText.setText(R.string.tag_erased);
-                });
+                showEraseSuccess();
             } catch (IOException | FormatException | IllegalArgumentException | SecurityException exception) {
-                showStatusOnUi(R.string.erase_failed);
+                showError(R.string.erase_failed, EventLog.Action.ERASE);
             } finally {
                 closeQuietly(ndef);
                 runOnUiThread(() -> setOperationInProgress(false));
@@ -205,8 +212,63 @@ public final class MainActivity extends Activity {
         eraseButton.setEnabled(enabled);
     }
 
-    private void showStatusOnUi(int messageId) {
-        runOnUiThread(() -> statusText.setText(messageId));
+    private void showReadSuccess(String result) {
+        runOnUiThread(() -> {
+            dataText.setText(result);
+            statusText.setText(R.string.tag_read);
+            showOperationSuccess(EventLog.Action.READ);
+        });
+    }
+
+    private void showEraseSuccess() {
+        runOnUiThread(() -> {
+            dataText.setText(R.string.tag_empty);
+            statusText.setText(R.string.tag_erased);
+            showOperationSuccess(EventLog.Action.ERASE);
+        });
+    }
+
+    private void showError(int messageId, EventLog.Action action) {
+        runOnUiThread(() -> {
+            statusText.setText(messageId);
+            eventLog.add(action, false);
+            renderLog();
+            soundPlayer.playError();
+        });
+    }
+
+    private void showOperationSuccess(EventLog.Action action) {
+        eventLog.add(action, true);
+        renderLog();
+        soundPlayer.playOk();
+    }
+
+    private void renderLog() {
+        List<EventLog.Entry> entries = eventLog.getEntries();
+        if (entries.isEmpty()) {
+            logText.setText(R.string.log_empty);
+            return;
+        }
+        DateFormat dateFormat = DateFormat.getDateTimeInstance(
+                DateFormat.MEDIUM, DateFormat.MEDIUM, Locale.forLanguageTag("da-DK"));
+        StringBuilder text = new StringBuilder();
+        for (EventLog.Entry entry : entries) {
+            if (text.length() > 0) {
+                text.append('\n');
+            }
+            String action = entry.getAction() == EventLog.Action.READ
+                    ? getString(R.string.log_read)
+                    : getString(R.string.log_erase);
+            String status = entry.isSuccess()
+                    ? getString(R.string.log_ok)
+                    : getString(R.string.log_error);
+            text.append(dateFormat.format(new Date(entry.getTimestamp())))
+                    .append(" – ")
+                    .append(action)
+                    .append(" – ")
+                    .append(status);
+        }
+        logText.setText(text.toString());
     }
 
     private void closeQuietly(Ndef ndef) {

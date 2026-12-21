@@ -21,4 +21,10 @@
     <string name="record_number">Post %1$d</string>
     <string name="record_empty">(tom post)</string>
     <string name="record_data">Data: %1$s</string>
+    <string name="log_title">Sidste 10 hændelser</string>
+    <string name="log_empty">Ingen hændelser endnu.</string>
+    <string name="log_read">Læsning</string>
+    <string name="log_erase">Sletning</string>
+    <string name="log_ok">OK</string>
+    <string name="log_error">Fejl</string>
 </resources>
