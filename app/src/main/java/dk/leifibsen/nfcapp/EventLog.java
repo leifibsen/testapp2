@@ -55,38 +55,47 @@ final class EventLog {
     private static final String PREFERENCES_NAME = "nfc_event_log";
     private static final String KEY_EVENTS = "events";
     private static final int MAX_EVENTS = 10;
+    private static final Object LOCK = new Object();
 
     private final SharedPreferences preferences;
-    private final JSONArray events;
 
     EventLog(Context context) {
         preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE);
-        JSONArray loadedEvents;
-        try {
-            loadedEvents = new JSONArray(preferences.getString(KEY_EVENTS, "[]"));
-        } catch (JSONException exception) {
-            loadedEvents = new JSONArray();
-        }
-        events = loadedEvents;
-        trim();
     }
 
     void add(Action action, boolean success, String tagId, String url) {
-        try {
-            JSONObject event = new JSONObject();
-            event.put("time", System.currentTimeMillis());
-            event.put("action", action.name());
-            event.put("success", success);
-            event.put("tagId", tagId == null ? "" : tagId);
-            event.put("url", url == null ? "" : url);
-            events.put(0, event);
-            trim();
-            save();
-        } catch (JSONException ignored) {
+        synchronized (LOCK) {
+            JSONArray events = loadEvents();
+            try {
+                JSONObject event = new JSONObject();
+                event.put("time", System.currentTimeMillis());
+                event.put("action", action.name());
+                event.put("success", success);
+                event.put("tagId", tagId == null ? "" : tagId);
+                event.put("url", url == null ? "" : url);
+                events.put(0, event);
+                trim(events);
+                save(events);
+            } catch (JSONException ignored) {
+            }
         }
     }
 
     List<Entry> getEntries() {
+        synchronized (LOCK) {
+            return readEntries(loadEvents());
+        }
+    }
+
+    private JSONArray loadEvents() {
+        try {
+            return new JSONArray(preferences.getString(KEY_EVENTS, "[]"));
+        } catch (JSONException exception) {
+            return new JSONArray();
+        }
+    }
+
+    private List<Entry> readEntries(JSONArray events) {
         List<Entry> result = new ArrayList<>();
         for (int index = 0; index < events.length(); index++) {
             JSONObject object = events.optJSONObject(index);
@@ -110,13 +119,13 @@ final class EventLog {
         return result;
     }
 
-    private void trim() {
+    private void trim(JSONArray events) {
         while (events.length() > MAX_EVENTS) {
             events.remove(events.length() - 1);
         }
     }
 
-    private void save() {
+    private void save(JSONArray events) {
         preferences.edit().putString(KEY_EVENTS, events.toString()).apply();
     }
 }

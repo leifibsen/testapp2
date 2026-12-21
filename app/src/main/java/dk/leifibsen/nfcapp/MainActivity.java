@@ -36,7 +36,7 @@ public final class MainActivity extends Activity {
     private PendingIntent nfcPendingIntent;
     private Tag currentTag;
     private String currentTagUrl = "";
-    private boolean operationInProgress;
+    private int pendingOperations;
     private TextView statusText;
     private TextView dataText;
     private LinearLayout logContainer;
@@ -122,9 +122,6 @@ public final class MainActivity extends Activity {
     }
 
     private void readTag() {
-        if (operationInProgress) {
-            return;
-        }
         Tag tag = getCurrentTag();
         if (tag == null) {
             showError(R.string.no_tag, EventLog.Action.READ, "", "");
@@ -157,9 +154,6 @@ public final class MainActivity extends Activity {
     }
 
     private void eraseTag() {
-        if (operationInProgress) {
-            return;
-        }
         Tag tag = getCurrentTag();
         if (tag == null) {
             showError(R.string.no_tag, EventLog.Action.ERASE, "", "");
@@ -241,8 +235,12 @@ public final class MainActivity extends Activity {
     }
 
     private void setOperationInProgress(boolean inProgress) {
-        operationInProgress = inProgress;
-        boolean enabled = nfcAdapter != null && !inProgress;
+        if (inProgress) {
+            pendingOperations++;
+        } else if (pendingOperations > 0) {
+            pendingOperations--;
+        }
+        boolean enabled = nfcAdapter != null && pendingOperations == 0;
         readButton.setEnabled(enabled);
         eraseButton.setEnabled(enabled);
     }
