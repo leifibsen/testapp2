@@ -1,9 +1,11 @@
 package dk.leifibsen.nfcapp;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 
 import android.content.Context;
 import android.widget.LinearLayout;
+import android.widget.TabHost;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -11,6 +13,8 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowTabHost;
 
 @RunWith(RobolectricTestRunner.class)
 public class EventLogTest {
@@ -53,7 +57,13 @@ public class EventLogTest {
 
         MainActivity activity = Robolectric.buildActivity(MainActivity.class).create().get();
         LinearLayout container = activity.findViewById(R.id.log_container);
+        TabHost tabs = activity.findViewById(R.id.tab_host);
 
+        ShadowTabHost shadowTabs = Shadow.extract(tabs);
+        assertNotNull(shadowTabs.getSpecByTag("reading"));
+        assertNotNull(shadowTabs.getSpecByTag("deletion"));
+        assertEquals(3, container.getChildCount());
+        tabs.setCurrentTab(1);
         assertEquals(3, container.getChildCount());
     }
 }

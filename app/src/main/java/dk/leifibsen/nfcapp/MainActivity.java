@@ -1,6 +1,7 @@
 package dk.leifibsen.nfcapp;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.nfc.FormatException;
@@ -12,8 +13,8 @@ import android.nfc.tech.Ndef;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
-import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.TabHost;
 import android.widget.TextView;
 
 import java.io.IOException;
@@ -32,20 +33,20 @@ public final class MainActivity extends Activity {
             | NfcAdapter.FLAG_READER_NFC_B
             | NfcAdapter.FLAG_READER_NFC_F
             | NfcAdapter.FLAG_READER_NFC_V;
+    private static final String TAB_READING = "reading";
+    private static final String TAB_DELETION = "deletion";
 
     private final ExecutorService nfcExecutor = Executors.newSingleThreadExecutor();
     private EventLog eventLog;
     private SoundPlayer soundPlayer;
     private NfcAdapter nfcAdapter;
     private boolean readerModeEnabled;
-    private Tag currentTag;
-    private String currentTagUrl = "";
-    private int pendingOperations;
+    private EventLog.Action currentAction = EventLog.Action.READ;
+    private AlertDialog eraseConfirmation;
     private TextView statusText;
     private TextView dataText;
     private LinearLayout logContainer;
-    private Button readButton;
-    private Button eraseButton;
+    private TabHost tabHost;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -55,24 +56,42 @@ public final class MainActivity extends Activity {
         statusText = findViewById(R.id.status_text);
         dataText = findViewById(R.id.data_text);
         logContainer = findViewById(R.id.log_container);
-        readButton = findViewById(R.id.read_button);
-        eraseButton = findViewById(R.id.erase_button);
+        tabHost = findViewById(R.id.tab_host);
         eventLog = new EventLog(this);
         soundPlayer = new SoundPlayer(this);
+        setupTabs();
         renderLog();
-
-        readButton.setOnClickListener(view -> readTag());
-        eraseButton.setOnClickListener(view -> eraseTag());
 
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         if (nfcAdapter == null) {
             statusText.setText(R.string.nfc_unavailable);
-            readButton.setEnabled(false);
-            eraseButton.setEnabled(false);
             return;
         }
 
         handleIntent(getIntent());
+    }
+
+    private void setupTabs() {
+        tabHost.setup();
+        tabHost.addTab(tabHost.newTabSpec(TAB_READING)
+                .setIndicator(getString(R.string.tab_reading))
+                .setContent(R.id.reading_page));
+        tabHost.addTab(tabHost.newTabSpec(TAB_DELETION)
+                .setIndicator(getString(R.string.tab_deletion))
+                .setContent(R.id.deletion_page));
+        tabHost.setOnTabChangedListener(this::onTabChanged);
+        tabHost.setCurrentTab(0);
+        onTabChanged(TAB_READING);
+    }
+
+    private void onTabChanged(String tabId) {
+        currentAction = TAB_DELETION.equals(tabId)
+                ? EventLog.Action.ERASE
+                : EventLog.Action.READ;
+        dataText.setText("");
+        statusText.setText(currentAction == EventLog.Action.ERASE
+                ? R.string.deletion_ready
+                : R.string.reading_ready);
     }
 
     @Override
@@ -95,6 +114,10 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (eraseConfirmation != null) {
+            eraseConfirmation.dismiss();
+            eraseConfirmation = null;
+        }
         soundPlayer.release();
         nfcExecutor.shutdownNow();
         super.onDestroy();
@@ -122,27 +145,42 @@ public final class MainActivity extends Activity {
     }
 
     private void handleTag(Tag tag, String url) {
-        currentTag = tag;
-        currentTagUrl = url;
-        dataText.setText("");
-        statusText.setText(R.string.tag_ready);
-        readTag();
-    }
-
-    private void readTag() {
-        Tag tag = getCurrentTag();
-        if (tag == null) {
-            showError(R.string.no_tag, EventLog.Action.READ, "", "");
+        if (tag == null || (eraseConfirmation != null && eraseConfirmation.isShowing())) {
             return;
         }
+        dataText.setText("");
+        if (currentAction == EventLog.Action.ERASE) {
+            statusText.setText(R.string.tag_erase_ready);
+            confirmErase(tag, url);
+        } else {
+            statusText.setText(R.string.tag_ready);
+            readTag(tag, url);
+        }
+    }
+
+    private void confirmErase(Tag tag, String url) {
+        if (eraseConfirmation != null && eraseConfirmation.isShowing()) {
+            return;
+        }
+        eraseConfirmation = new AlertDialog.Builder(this)
+                .setTitle(R.string.erase_confirm_title)
+                .setMessage(R.string.erase_confirm_message)
+                .setPositiveButton(R.string.erase_confirm_yes,
+                        (dialog, which) -> eraseTag(tag, url))
+                .setNegativeButton(R.string.erase_confirm_no,
+                        (dialog, which) -> statusText.setText(R.string.erase_cancelled))
+                .create();
+        eraseConfirmation.setOnDismissListener(dialog -> eraseConfirmation = null);
+        eraseConfirmation.show();
+    }
+
+    private void readTag(Tag tag, String tagUrl) {
         String tagId = hexTagId(tag);
-        String tagUrl = currentTagUrl;
         Ndef ndef = Ndef.get(tag);
         if (ndef == null) {
             showError(R.string.tag_not_ndef, EventLog.Action.READ, tagId, tagUrl);
             return;
         }
-        setOperationInProgress(true);
         statusText.setText(R.string.reading);
         nfcExecutor.execute(() -> {
             try {
@@ -156,19 +194,12 @@ public final class MainActivity extends Activity {
                 showError(R.string.read_failed, EventLog.Action.READ, tagId, tagUrl);
             } finally {
                 closeQuietly(ndef);
-                runOnUiThread(() -> setOperationInProgress(false));
             }
         });
     }
 
-    private void eraseTag() {
-        Tag tag = getCurrentTag();
-        if (tag == null) {
-            showError(R.string.no_tag, EventLog.Action.ERASE, "", "");
-            return;
-        }
+    private void eraseTag(Tag tag, String tagUrl) {
         String tagId = hexTagId(tag);
-        String tagUrl = currentTagUrl;
         Ndef ndef = Ndef.get(tag);
         if (ndef == null) {
             showError(R.string.tag_not_ndef, EventLog.Action.ERASE, tagId, tagUrl);
@@ -178,7 +209,6 @@ public final class MainActivity extends Activity {
             showError(R.string.tag_not_writable, EventLog.Action.ERASE, tagId, tagUrl);
             return;
         }
-        setOperationInProgress(true);
         statusText.setText(R.string.erasing);
         nfcExecutor.execute(() -> {
             try {
@@ -190,20 +220,8 @@ public final class MainActivity extends Activity {
                 showError(R.string.erase_failed, EventLog.Action.ERASE, tagId, tagUrl);
             } finally {
                 closeQuietly(ndef);
-                runOnUiThread(() -> setOperationInProgress(false));
             }
         });
-    }
-
-    private Tag getCurrentTag() {
-        if (currentTag == null && nfcAdapter != null) {
-            currentTag = tagFromIntent(getIntent());
-            currentTagUrl = urlFromIntent(getIntent());
-        }
-        if (currentTag == null) {
-            statusText.setText(R.string.no_tag);
-        }
-        return currentTag;
     }
 
     @SuppressWarnings("deprecation")
@@ -242,20 +260,8 @@ public final class MainActivity extends Activity {
         return "";
     }
 
-    private void setOperationInProgress(boolean inProgress) {
-        if (inProgress) {
-            pendingOperations++;
-        } else if (pendingOperations > 0) {
-            pendingOperations--;
-        }
-        boolean enabled = nfcAdapter != null && pendingOperations == 0;
-        readButton.setEnabled(enabled);
-        eraseButton.setEnabled(enabled);
-    }
-
     private void showReadSuccess(String result, String tagId, String url) {
         runOnUiThread(() -> {
-            currentTagUrl = url;
             dataText.setText(result);
             statusText.setText(R.string.tag_read);
             showOperationSuccess(EventLog.Action.READ, tagId, url);
@@ -264,7 +270,6 @@ public final class MainActivity extends Activity {
 
     private void showEraseSuccess(String tagId) {
         runOnUiThread(() -> {
-            currentTagUrl = "";
             dataText.setText(R.string.tag_empty);
             statusText.setText(R.string.tag_erased);
             showOperationSuccess(EventLog.Action.ERASE, tagId, "");
